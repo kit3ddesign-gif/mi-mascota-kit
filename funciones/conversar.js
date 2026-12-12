@@ -234,7 +234,53 @@ Mascota.agregarFuncion({
     const entrada = crear("input", { type: "text", placeholder: `Escríbele a ${M.nombre}…`, maxLength: 500, autocomplete: "off" });
     entrada.setAttribute("aria-label", `Tu mensaje para ${M.nombre}`);
     const enviarB = crear("button", { type: "submit", textContent: "Enviar" });
-    formChat.append(entrada, enviarB);
+    const ReconocimientoVoz = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
+    if (ReconocimientoVoz) {
+      const micB = crear("button", { type: "button", textContent: "🎤", title: "Dictar por voz" });
+      micB.setAttribute("aria-label", "Dictar mensaje por voz");
+      let escuchando = false;
+      let rec = null;
+
+      micB.addEventListener("click", () => {
+        if (escuchando && rec) {
+          rec.stop();
+          return;
+        }
+        try {
+          rec = new ReconocimientoVoz();
+          rec.lang = "es-CO";
+          rec.interimResults = false;
+          rec.maxAlternatives = 1;
+          escuchando = true;
+          micB.textContent = "🔴";
+          entrada.placeholder = "Escuchando… habla ahora";
+
+          rec.onresult = (ev) => {
+            const textoVoz = ev.results && ev.results[0] && ev.results[0][0] && ev.results[0][0].transcript;
+            if (textoVoz && textoVoz.trim()) {
+              entrada.value = textoVoz.trim();
+              if (typeof formChat.requestSubmit === "function") formChat.requestSubmit();
+              else formChat.dispatchEvent(new Event("submit", { cancelable: true }));
+            }
+          };
+          rec.onerror = () => {
+            M.decir("No pude escucharte bien, intenta de nuevo.");
+          };
+          rec.onend = () => {
+            escuchando = false;
+            micB.textContent = "🎤";
+            entrada.placeholder = `Escríbele a ${M.nombre}…`;
+          };
+          rec.start();
+        } catch (err) {
+          escuchando = false;
+          micB.textContent = "🎤";
+        }
+      });
+      formChat.append(entrada, micB, enviarB);
+    } else {
+      formChat.append(entrada, enviarB);
+    }
     const borrarB = crear("button", { type: "button", textContent: "Borrar conversación" });
     const olvidarB = crear("button", { type: "button", textContent: "Olvidar clave" });
     const filaAcciones = crear("div", { className: "fila" });
