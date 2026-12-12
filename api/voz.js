@@ -1,18 +1,10 @@
-const GOOGLE_TTS_URL = "https://texttospeech.googleapis.com/v1/text:synthesize";
-
-const VOCES_PERMITIDAS = {
-  "es-US-Neural2-B": { languageCode: "es-US", name: "es-US-Neural2-B" },
-  "es-US-Neural2-A": { languageCode: "es-US", name: "es-US-Neural2-A" },
-  "es-US-Neural2-C": { languageCode: "es-US", name: "es-US-Neural2-C" },
-  "es-ES-Neural2-B": { languageCode: "es-ES", name: "es-ES-Neural2-B" },
-  "es-ES-Neural2-A": { languageCode: "es-ES", name: "es-ES-Neural2-A" }
-};
+const DEFAULT_VOICE_ID = "pNInz6obpgDQGcFmaJgB"; // Adam (multilingüe)
 
 module.exports = async function handler(req, res) {
   if (req.method === "GET") {
     return res.status(200).json({
       ok: true,
-      configurado: Boolean(process.env.GOOGLE_TTS_API_KEY),
+      configurado: Boolean(process.env.ELEVENLABS_API_KEY),
     });
   }
 
@@ -21,10 +13,10 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ error: { message: "Método no permitido" } });
   }
 
-  const apiKey = process.env.GOOGLE_TTS_API_KEY;
+  const apiKey = process.env.ELEVENLABS_API_KEY;
   if (!apiKey) {
     return res.status(500).json({
-      error: { message: "Falta configurar GOOGLE_TTS_API_KEY en Vercel." },
+      error: { message: "Falta configurar ELEVENLABS_API_KEY en Vercel." },
     });
   }
 
@@ -35,37 +27,41 @@ module.exports = async function handler(req, res) {
       return res.status(400).json({ error: { message: "Texto vacío." } });
     }
 
-    const voz = VOCES_PERMITIDAS[body.voz] || VOCES_PERMITIDAS["es-US-Neural2-B"];
-    const speakingRate = Math.max(0.7, Math.min(1.4, Number(body.velocidad) || 1.05));
-    // Google Cloud TTS usa pitch en semitonos (-20 a +20); mapeamos 0.6..1.6 -> -6..+6
-    const tonoRaw = Number(body.tono);
-    const pitch = Number.isFinite(tonoRaw) ? Math.max(-6, Math.min(6, (tonoRaw - 1.0) * 10)) : 0;
+    const voiceId = (process.env.ELEVENLABS_VOICE_ID || DEFAULT_VOICE_ID).trim();
+    const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`;
 
-    const resp = await fetch(`${GOOGLE_TTS_URL}?key=${encodeURIComponent(apiKey)}`, {
+    const resp = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "xi-api-key": apiKey,
+        "Content-Type": "application/json",
+        Accept: "audio/mpeg",
+      },
       body: JSON.stringify({
-        input: { text: texto },
-        voice: { languageCode: voz.languageCode, name: voz.name },
-        audioConfig: {
-          audioEncoding: "MP3",
-          speakingRate,
-          pitch,
+        text: texto,
+        model_id: "eleven_multilingual_v2",
+        voice_settings: {
+          stability: 0.5,
+          similarity_boost: 0.75,
         },
       }),
     });
 
-    const datos = await resp.json().catch(() => null);
-    if (!resp.ok || !datos || !datos.audioContent) {
-      return res.status(resp.status || 502).json({
-        error: { message: (datos && datos.error && datos.error.message) || "Error en Google Cloud TTS" },
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => "");
+      return res.status(resp.status).json({
+        error: { message: errText || "Error en ElevenLabs TTS" },
       });
     }
 
-    return res.status(200).json({ ok: true, audioContent: datos.audioContent });
+    const buffer = Buffer.from(await resp.arrayBuffer());
+    return res.status(200).json({
+      ok: true,
+      audioContent: buffer.toString("base64"),
+    });
   } catch (err) {
     return res.status(502).json({
-      error: { message: "No se pudo conectar con Google Cloud TTS." },
+      error: { message: "No se pudo conectar con ElevenLabs." },
     });
   }
 };
