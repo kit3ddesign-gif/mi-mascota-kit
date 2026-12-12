@@ -7,6 +7,18 @@
         encodeURIComponent(String(palabra || "").trim().toLowerCase());
     },
 
+    urlTraducirEsEn: function (palabra) {
+      return "https://api.mymemory.translated.net/get?q=" +
+        encodeURIComponent(String(palabra || "").trim()) +
+        "&langpair=es|en";
+    },
+
+    extraerTraduccion: function (datos) {
+      var txt = datos && datos.responseData && datos.responseData.translatedText;
+      if (!txt || typeof txt !== "string") return "";
+      return txt.trim().replace(/[.,!?]+$/, "");
+    },
+
     extraerEntrada: function (datos) {
       if (!Array.isArray(datos) || datos.length === 0) {
         return null;
@@ -84,7 +96,7 @@
       var input = document.createElement("input");
       input.type = "text";
       input.className = "ing-input";
-      input.placeholder = "Palabra en inglés (ej. tolerance)";
+      input.placeholder = "Palabra en inglés o español (ej. boquilla)";
 
       var btn = document.createElement("button");
       btn.type = "submit";
@@ -96,7 +108,7 @@
 
       var res = document.createElement("div");
       res.className = "ing-res";
-      res.textContent = "Escribe una palabra en inglés para ver su definición y escuchar la pronunciación.";
+      res.textContent = "Escribe una palabra en inglés o español para traducirla, ver su definición y escuchar la pronunciación.";
 
       contenedor.appendChild(form);
       contenedor.appendChild(res);
@@ -113,17 +125,54 @@
         var controller = typeof AbortController === "function" ? new AbortController() : null;
         var timer = controller ? setTimeout(function () { controller.abort(); }, 8000) : null;
 
-        fetch(reglas.urlPalabra(palabra), controller ? { signal: controller.signal } : {})
-          .then(function (r) {
-            if (timer) clearTimeout(timer);
-            if (!r.ok) throw new Error(r.status === 404 ? "NO_ENCONTRADA" : "HTTP");
+        var signalOpt = controller ? { signal: controller.signal } : {};
+        var origenEsp = null;
+
+        function buscarDiccionario(terminoEn) {
+          return fetch(reglas.urlPalabra(terminoEn), signalOpt).then(function (r) {
+            if (!r.ok) {
+              var err = new Error(r.status === 404 ? "NO_ENCONTRADA" : "HTTP");
+              throw err;
+            }
             return r.json();
+          });
+        }
+
+        buscarDiccionario(palabra)
+          .catch(function (err) {
+            if (!err || err.message !== "NO_ENCONTRADA") {
+              throw err;
+            }
+            // Si no existe en inglés, traduce español -> inglés y vuelve a buscar
+            return fetch(reglas.urlTraducirEsEn(palabra), signalOpt)
+              .then(function (r) {
+                if (!r.ok) throw new Error("HTTP");
+                return r.json();
+              })
+              .then(function (tradDatos) {
+                var traducida = reglas.extraerTraduccion(tradDatos);
+                if (!traducida || traducida.toLowerCase() === palabra.toLowerCase()) {
+                  throw new Error("NO_ENCONTRADA");
+                }
+                origenEsp = { original: palabra, traducida: traducida };
+                return buscarDiccionario(traducida).catch(function () {
+                  // Si es una frase traducida sin entrada exacta de diccionario, muestra al menos la traducción
+                  return [{ word: traducida, phonetic: "", phonetics: [], meanings: [] }];
+                });
+              });
           })
           .then(function (datos) {
+            if (timer) clearTimeout(timer);
             var info = reglas.extraerEntrada(datos);
             if (!info) throw new Error("NO_ENCONTRADA");
 
             res.textContent = "";
+            if (origenEsp) {
+              var badge = document.createElement("div");
+              badge.className = "ing-fon";
+              badge.textContent = "Español → Inglés: " + origenEsp.original + " → " + origenEsp.traducida;
+              res.appendChild(badge);
+            }
             var head = document.createElement("div");
             head.className = "ing-head";
 
