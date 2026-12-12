@@ -77,6 +77,20 @@
       if (!Number.isFinite(velocidad) || velocidad < 0.7 || velocidad > 1.4) velocidad = 1.05;
 
       var vozElegida = null;
+      var googleTtsActivo = false;
+      var audioActual = null;
+      var vozGoogle = String(M.leer("vozGoogle", "es-US-Neural2-B") || "es-US-Neural2-B");
+
+      if (typeof window !== "undefined" && /^https?:$/.test(window.location.protocol)) {
+        window.fetch("/api/voz")
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (d) {
+            if (d && d.ok && d.configurado) {
+              googleTtsActivo = true;
+            }
+          })
+          .catch(function () {});
+      }
 
       var panel = M.panel("Ajustar voz");
       var bloque = document.createElement("div");
@@ -152,14 +166,7 @@
         window.speechSynthesis.addEventListener("voiceschanged", cargarVoces);
       }
 
-      function hablar(texto, forzar) {
-        if ((!activa && !forzar) || M.silenciada()) {
-          return;
-        }
-        var limpio = reglas.limpiarTexto(texto);
-        if (!limpio) {
-          return;
-        }
+      function hablarNativo(limpio) {
         if (!vozElegida) {
           cargarVoces();
         }
@@ -174,6 +181,55 @@
           msg.voice = vozElegida;
         }
         window.speechSynthesis.speak(msg);
+      }
+
+      function detenerTodo() {
+        if (audioActual) {
+          try { audioActual.pause(); } catch (e) {}
+          audioActual = null;
+        }
+        if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
+          window.speechSynthesis.cancel();
+        }
+      }
+
+      function hablar(texto, forzar) {
+        if ((!activa && !forzar) || M.silenciada()) {
+          return;
+        }
+        var limpio = reglas.limpiarTexto(texto);
+        if (!limpio) {
+          return;
+        }
+        detenerTodo();
+
+        if (googleTtsActivo) {
+          window.fetch("/api/voz", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              texto: limpio,
+              voz: vozGoogle,
+              velocidad: velocidad,
+              tono: tono
+            })
+          })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (d) {
+              if (d && d.ok && d.audioContent) {
+                audioActual = new Audio("data:audio/mp3;base64," + d.audioContent);
+                audioActual.play().catch(function () { hablarNativo(limpio); });
+              } else {
+                hablarNativo(limpio);
+              }
+            })
+            .catch(function () {
+              hablarNativo(limpio);
+            });
+          return;
+        }
+
+        hablarNativo(limpio);
       }
 
       selectVoz.addEventListener("change", function () {
