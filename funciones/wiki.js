@@ -2,6 +2,12 @@
   "use strict";
 
   var reglasWiki = {
+    urlBusqueda: function (termino) {
+      return "https://es.wikipedia.org/w/api.php?action=query&list=search&srsearch=" +
+        encodeURIComponent(String(termino || "").trim()) +
+        "&srlimit=1&format=json&origin=*";
+    },
+
     urlResumen: function (termino) {
       var limpio = String(termino || "").trim().replace(/\s+/g, "_");
       return "https://es.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(limpio);
@@ -86,7 +92,16 @@
         var controller = typeof AbortController === "function" ? new AbortController() : null;
         var timer = controller ? setTimeout(function () { controller.abort(); }, 8000) : null;
 
-        fetch(reglas.urlResumen(termino), controller ? { signal: controller.signal } : {})
+        fetch(reglas.urlBusqueda(termino), controller ? { signal: controller.signal } : {})
+          .then(function (r) {
+            if (!r.ok) throw new Error("HTTP");
+            return r.json();
+          })
+          .then(function (busq) {
+            var hits = busq && busq.query && busq.query.search;
+            var tituloExacto = (Array.isArray(hits) && hits[0] && hits[0].title) ? hits[0].title : termino;
+            return fetch(reglas.urlResumen(tituloExacto), controller ? { signal: controller.signal } : {});
+          })
           .then(function (r) {
             if (timer) clearTimeout(timer);
             if (!r.ok) throw new Error(r.status === 404 ? "NO_ENCONTRADO" : "HTTP");
