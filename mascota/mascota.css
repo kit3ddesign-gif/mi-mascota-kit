@@ -267,3 +267,35 @@ body.ventana-flotante .mascota { position: relative; left: auto !important; top:
   .mascota.esta-dormida .ojo { transform: scaleY(0.12); }
   .mascota.esta-dormida .zzz span { opacity: 1; }
 }
+
+/* Ajuste móvil: barra en una sola fila deslizable para no tapar a KIT */
+@media (max-width: 640px) {
+  #barra {
+    left: 8px;
+    right: 8px;
+    bottom: 10px;
+    transform: none;
+    max-width: none;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 4px 2px;
+    gap: 6px;
+    z-index: 15;
+  }
+  #barra button {
+    flex-shrink: 0;
+    white-space: nowrap;
+    font-size: 0.85rem;
+    padding: 0.42em 0.8em;
+  }
+  #paneles {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    width: auto;
+    max-height: calc(100vh - 88px);
+    z-index: 20;
+  }
+}
