@@ -134,16 +134,20 @@ Mascota.agregarFuncion({
 
     // Todo el viaje: arma el pedido, lo manda y traduce la respuesta. `fetch` llega
     // como parámetro para poder probarlo sin internet.
-    async conversar({ historial, personaje, recuerdos = [], clave, fetch: pedir, esperaMs = 30000 }) {
+    async conversar({ historial, personaje, recuerdos = [], clave, usarProxy = false, fetch: pedir, esperaMs = 30000 }) {
       const k = String(clave || "").trim();
-      if (!this.claveValida(k)) return { ok: false, estado: 0, mensaje: "Falta tu clave de Groq (empieza con gsk_)." };
+      if (!usarProxy && !this.claveValida(k)) return { ok: false, estado: 0, mensaje: "Falta tu clave de Groq (empieza con gsk_)." };
       const control = typeof AbortController === "function" ? new AbortController() : null;
       const reloj = control ? setTimeout(() => control.abort(), esperaMs) : null;
       let respuesta;
       try {
-        respuesta = await pedir(this.URL, {
+        const url = usarProxy ? "/api/conversar" : this.URL;
+        const headers = usarProxy
+          ? { "Content-Type": "application/json" }
+          : { Authorization: `Bearer ${k}`, "Content-Type": "application/json" };
+        respuesta = await pedir(url, {
           method: "POST",
-          headers: { Authorization: `Bearer ${k}`, "Content-Type": "application/json" },
+          headers,
           body: JSON.stringify(this.armarPedido(historial, personaje, recuerdos)),
           signal: control ? control.signal : undefined,
         });
@@ -278,10 +282,25 @@ Mascota.agregarFuncion({
         /* sin almacenamiento: no había nada guardado */
       }
     }
+    let proxyActivo = false;
     function mostrar() {
-      const hay = reglas.claveValida(leerClave());
+      const hay = proxyActivo || reglas.claveValida(leerClave());
       vistaClave.hidden = hay;
       vistaChat.hidden = !hay;
+    }
+
+    if (typeof window !== "undefined" && /^https?:$/.test(window.location.protocol)) {
+      window.fetch("/api/conversar")
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data && data.ok && data.configurado) {
+            proxyActivo = true;
+            mostrar();
+          }
+        })
+        .catch(() => {
+          /* Sin proxy (por ejemplo en GitHub Pages): usa clave local */
+        });
     }
 
     formClave.addEventListener("submit", (e) => {
@@ -376,7 +395,7 @@ Mascota.agregarFuncion({
       pintar("tu", texto);
       entrada.disabled = enviarB.disabled = true;
       const pensando = pintar("pensando", `${M.nombre} está pensando…`);
-      const r = await reglas.conversar({ historial, personaje: P, recuerdos, clave: leerClave(), fetch: window.fetch.bind(window) });
+      const r = await reglas.conversar({ historial, personaje: P, recuerdos, clave: leerClave(), usarProxy: proxyActivo, fetch: window.fetch.bind(window) });
       pensando.remove();
       entrada.disabled = enviarB.disabled = false;
       if (r.ok) {
